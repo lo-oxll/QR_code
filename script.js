@@ -173,11 +173,13 @@ function addToCart(product, variant){
 
 function cartCount(){ return state.cart.reduce((sum, i) => sum + i.qty, 0); }
 function cartSubtotal(){ return state.cart.reduce((sum, i) => sum + i.price * i.qty, 0); }
-function updateCartBadge(){
+function updateCartBadge(bump){
   const btn = document.getElementById("cartFab");
   if (!btn) return;
   const count = cartCount();
-  btn.innerHTML = `🛒${count > 0 ? `<span class="notif-badge" id="cartBadge" style="top:-4px;left:-4px;">${count}</span>` : ""}`;
+  btn.setAttribute("aria-label", count ? `السلة (${count})` : "السلة");
+  btn.innerHTML = `${SF_ICONS.cart}${count > 0 ? `<span class="notif-badge" id="cartBadge">${count}</span>` : ""}`;
+  if (bump) { btn.classList.remove("bump"); void btn.offsetWidth; btn.classList.add("bump"); }
 }
 
 // يحوّل حقل sizes النصي (مثل "S,M,L") إلى مصفوفة قياسات نظيفة، ويتجاهله بأمان إن كان غير معرّف أصلًا
@@ -469,6 +471,7 @@ function loadAdminCode(){
 }
 let adminReady = false;
 function render(){
+  if (state.view !== "store") { document.body.classList.remove("sf-active"); const tb = document.querySelector(".top-bar"); if (tb) tb.style.top = ""; }
   if (state.view === "store") return renderStore();
   if (!adminReady) app.innerHTML = '<div class="loading-page" style="position:static;min-height:60vh"><div class="spinner"></div><p>جارِ تحميل لوحة الإدارة...</p></div>';
   loadAdminCode().then(() => {
@@ -482,292 +485,486 @@ function render(){
   });
 }
 
-function renderStore(){
-  // --- بحث + فلترة حسب النوع (category) ---
-  // يعتمد على عمود "category" إن وُجد بجدول products؛ المنتجات بدون هذا الحقل تبقى ضمن "الكل" فقط
-  const q = (state.storeSearch || "").trim().toLowerCase();
-  const availableCategories = Array.from(new Set(state.products.map(p => p.category).filter(Boolean)));
-  let visibleProducts = state.products.filter(p => {
-    const matchesSearch = !q
-      || (p.name || "").toLowerCase().includes(q)
-      || (p.description || "").toLowerCase().includes(q);
-    const matchesCategory = state.storeCategory === "all" || p.category === state.storeCategory;
-    return matchesSearch && matchesCategory;
-  });
+/* ======================= واجهة المتجر الاحترافية =======================
+   كل النصوص التسويقية (الإعلان، الخدمات، الخطوات، الأسئلة الشائعة) معرّفة هنا في مكان واحد — عدّلها بحرية. */
+const SF_ICONS = {
+  print: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="9" rx="2"/><path d="M7 14h10v7H7z"/></svg>',
+  stitch: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h3M9 12h3M15 12h3M20 12h1"/><circle cx="12" cy="12" r="9" stroke-dasharray="2 3"/></svg>',
+  laser: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v8M12 10l-5 5M12 10l5 5"/><path d="M4 21h16"/><path d="M8 18l-2 3M16 18l2 3"/></svg>',
+  rug: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 6v12M12 6v12M17 6v12M3 10h18M3 14h18" opacity=".5"/><path d="M3 3v3M21 3v3M3 18v3M21 18v3"/></svg>',
+  badge: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15a6 6 0 1 0 0-12 6 6 0 0 0 0 12z"/><path d="M8.5 13.5 7 21l5-3 5 3-1.5-7.5"/></svg>',
+  truck: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6h11v10H2zM13 10h4l4 3v3h-8"/><circle cx="6.5" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/></svg>',
+  palette: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.9 1.5-1.9-.3-1 .4-2.1 1.5-2.1H17a4 4 0 0 0 4-4c0-5-4-10-9-10z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10.5" cy="7" r="1"/><circle cx="15.5" cy="7.5" r="1"/></svg>',
+  track: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg>',
+  chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.2A8 8 0 1 1 21 12z"/></svg>',
+  search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+  heart: '<svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.5-9.2C1.2 8.6 3 5 6.5 5c2 0 3.7 1.1 5.5 3 1.8-1.9 3.5-3 5.5-3C21 5 22.8 8.6 21.5 11.8 19.5 16.4 12 21 12 21z"/></svg>',
+  cart: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h2.5l2.2 11h10.6l2-8H6.5"/><circle cx="9" cy="19.5" r="1.5"/><circle cx="17" cy="19.5" r="1.5"/></svg>',
+  box: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg>',
+  wa: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12c0 1.85.5 3.58 1.36 5.07L2 22l5.09-1.33A9.94 9.94 0 0 0 12 22c5.52 0 10-4.48 10-10S17.52 2 12 2zm0 18c-1.6 0-3.09-.44-4.36-1.2l-.31-.19-3.02.79.81-2.95-.2-.31A7.94 7.94 0 0 1 4 12c0-4.41 3.59-8 8-8s8 3.59 8 8-3.59 8-8 8zm4.36-5.86c-.24-.12-1.42-.7-1.64-.78-.22-.08-.38-.12-.54.12-.16.24-.62.78-.76.94-.14.16-.28.18-.52.06-.24-.12-1.02-.38-1.94-1.2-.72-.64-1.2-1.44-1.34-1.68-.14-.24-.02-.37.1-.49.11-.11.24-.28.36-.42.12-.14.16-.24.24-.4.08-.16.04-.3-.02-.42-.06-.12-.54-1.3-.74-1.78-.2-.47-.4-.4-.54-.41h-.46c-.16 0-.42.06-.64.3-.22.24-.84.82-.84 2s.86 2.32.98 2.48c.12.16 1.7 2.6 4.12 3.64.58.25 1.03.4 1.38.51.58.18 1.11.16 1.53.1.47-.07 1.42-.58 1.62-1.14.2-.56.2-1.04.14-1.14-.06-.1-.22-.16-.46-.28z"/></svg>',
+};
+const SF_CONFIG = {
+  announce: "🚚 نوصّل لجميع محافظات العراق &nbsp;·&nbsp; <b>اطلب تصميمك الخاص</b> وسنتواصل معك عبر واتساب",
+  headline: "نحوّل فكرتك إلى <em>منتج حقيقي</em> بجودة احترافية",
+  trust: [
+    { icon: "truck", t: "توصيل لكل المحافظات", s: "من بغداد إلى البصرة ودهوك" },
+    { icon: "palette", t: "تصميم مخصص بالكامل", s: "ألوان وقياسات وشعارات حسب طلبك" },
+    { icon: "track", t: "تتبّع طلبك بسهولة", s: "برقم الطلب ورقم هاتفك" },
+    { icon: "chat", t: "تواصل مباشر عبر واتساب", s: "نردّ عليك ونؤكد التفاصيل" },
+  ],
+  services: [
+    { icon: "print", t: "طباعة", d: "طباعة واضحة وألوان ثابتة على التشيرتات والملابس والأقلام وغيرها بتصميمك." },
+    { icon: "stitch", t: "تطريز", d: "تطريز متقن للشعارات والأسماء على الملابس والمنتجات بخيوط عالية الجودة." },
+    { icon: "laser", t: "ليزر", d: "قصّ ونقش بالليزر بتفاصيل دقيقة للهدايا والإكسسوارات والمنتجات المخصصة." },
+    { icon: "rug", t: "سجاد Tufting", d: "سجاد يدوي بتصميم وألوان تختارها أنت ليُصبح قطعة فنية في مساحتك." },
+    { icon: "badge", t: "أوشحة وباجات", d: "أوشحة تخرج وباجات تعريفية بتصاميم أنيقة للأفراد والمؤسسات." },
+  ],
+  steps: [
+    { t: "اختر منتجك أو فكرتك", d: "تصفّح المنتجات الجاهزة، أو اضغط «اطلب تصميمك الخاص» وصِف لنا ما تريد." },
+    { t: "أضف للسلة وأرسل الطلب", d: "حدّد اللون والقياس، ثم أدخل بياناتك وعنوانك في خطوة واحدة سريعة." },
+    { t: "نتواصل معك للتأكيد", d: "نراجع التفاصيل معك عبر واتساب ونثبّت كل شيء قبل البدء." },
+    { t: "نُنفّذ ونوصّل", d: "نصنع طلبك بعناية ونوصله إلى محافظتك، وتتابعه برقم الطلب." },
+  ],
+  faqs: [
+    { q: "كيف أطلب منتجًا؟", a: "اختر المنتج واللون والقياس ثم اضغط «أضف للسلة». افتح السلة، أدخل بياناتك وأكّد الطلب، وسنتواصل معك لإتمام التفاصيل." },
+    { q: "هل أستطيع طلب تصميم خاص بي؟", a: "نعم. اضغط «اطلب تصميمك الخاص» وصِف فكرتك أو أرفق تصميمك، وسنراجعه معك ونخبرك بالتفاصيل." },
+    { q: "كيف أتابع حالة طلبي؟", a: "من أسفل الصفحة اضغط «تتبع طلبك» وأدخل رقم الطلب ورقم الهاتف الذي استخدمته عند الحجز." },
+    { q: "هل التوصيل متاح لكل المحافظات؟", a: "نعم، يمكنك اختيار محافظتك ومدينتك أثناء الطلب، وسنؤكد معك تفاصيل التوصيل قبل الشحن." },
+    { q: "ماذا لو لم أجد المنتج الذي أريده؟", a: "تواصل معنا مباشرة عبر واتساب أو انستغرام وأخبرنا بما تحتاج؛ غالبًا نستطيع تنفيذه حسب طلبك." },
+  ],
+};
 
-  if (state.storeSort === "low") visibleProducts = visibleProducts.slice().sort((a, b) => Number(a.price) - Number(b.price));
-  else if (state.storeSort === "high") visibleProducts = visibleProducts.slice().sort((a, b) => Number(b.price) - Number(a.price));
+const WISH_KEY = "qrcode:wishlist";
+let wishSet = new Set(loadLocal(WISH_KEY, []));
+function toggleWish(pid){
+  pid = String(pid);
+  if (wishSet.has(pid)) wishSet.delete(pid); else wishSet.add(pid);
+  saveLocal(WISH_KEY, Array.from(wishSet));
+  return wishSet.has(pid);
+}
+function waNumber(){ return formatWhatsapp(state.settings.whatsapp) || "9647714623377"; }
 
-  const searchBarHtml = state.products.length > 0 ? `
-    <div class="store-search-bar" style="margin:18px 0 14px;">
-      <input type="search" id="storeSearchInput" class="plain-input" style="margin-bottom:10px;" placeholder="🔍 ابحث عن منتج..." value="${esc(state.storeSearch)}">
-      <select id="storeSortSel" class="plain-input" style="margin-bottom:10px;" aria-label="ترتيب المنتجات">
-        <option value="new" ${state.storeSort==="new"?"selected":""}>الأحدث</option>
-        <option value="low" ${state.storeSort==="low"?"selected":""}>السعر: من الأقل</option>
-        <option value="high" ${state.storeSort==="high"?"selected":""}>السعر: من الأعلى</option>
-      </select>
-      ${availableCategories.length ? `
-        <div class="size-row" style="justify-content:center;flex-wrap:wrap;">
-          <button type="button" class="size-chip ${state.storeCategory==='all'?'active':''}" data-cat="all">الكل</button>
-          ${availableCategories.map(c => `<button type="button" class="size-chip ${state.storeCategory===c?'active':''}" data-cat="${esc(c)}">${esc(c)}</button>`).join("")}
-        </div>
-      ` : ""}
-    </div>
-  ` : "";
-
-  const items = visibleProducts.map(p => {
-    const colors = parseColors(p);
-    const sizes = parseSizes(p);
-    const vs = getVariantState(p.id);
-    if (vs.colorIdx >= colors.length) vs.colorIdx = 0;
-
-    // الصورة المعروضة: صورة اللون المختار حاليًا (وإطارها الحالي إن كانت 3D) إن وُجدت ألوان، وإلا صورة المنتج الأساسية
-    const activeColor = colors[vs.colorIdx] || null;
-    const activeImages = activeColor?.images?.length ? activeColor.images : (p.image ? [p.image] : []);
-    if (vs.frame >= activeImages.length) vs.frame = 0;
-    const shownImage = activeImages[vs.frame] || "";
-    const is3d = activeColor?.type === "3d" && activeImages.length > 1;
-
-    const imgTag = shownImage
-      ? `<img id="img-${esc(p.id)}" src="${esc(shownImage)}" alt="${esc(p.name)}" style="object-position:${esc(p.image_position || '50% 50%')};" draggable="false" loading="lazy" decoding="async">`
-      : '🖨️';
-
-    const colorRow = colors.length ? `
-      <div class="color-row" data-colors="${esc(p.id)}">
-        ${colors.map((c,i) => `<button type="button" class="color-dot ${i===vs.colorIdx?'active':''}" data-cidx="${i}" style="background:${esc(c.hex||'#ccc')}" title="${esc(c.name||'')}"></button>`).join("")}
-      </div>` : "";
-
-    const sizeRow = sizes.length ? `
-      <div class="size-row" data-sizes="${esc(p.id)}">
-        ${sizes.map(s => `<button type="button" class="size-chip ${vs.size===s?'active':''}" data-size="${esc(s)}">${esc(s)}</button>`).join("")}
-      </div>` : "";
-
-    const outOfStock = (p.stock !== undefined && p.stock !== null) && Number(p.stock) <= 0;
-
-    return `
-      <div class="card" data-pid="${esc(p.id)}">
-        <div class="img" id="imgwrap-${esc(p.id)}">
-          ${imgTag}
-          ${is3d ? `<span class="rotate-badge" title="اسحب يمينًا أو يسارًا للتدوير">🔄 اسحب للتدوير</span>` : ""}
-          ${outOfStock ? `<span class="model3d-badge" style="background:#e5484d;">نفذت الكمية</span>` : ""}
-          ${!outOfStock && (p.featured || (p.created_at && Date.now() - new Date(p.created_at) < 14 * 864e5)) ? `<span class="foil">${p.featured ? "✦ مميز" : "جديد"}</span>` : ""}
-        </div>
-        ${colorRow}
-        ${sizeRow}
-        <div class="body">
-          <div class="seal">${money(p.price)} د.ع</div>
-          <div class="info" data-open="${esc(p.id)}" style="cursor:pointer;" role="button" tabindex="0">
-            <h3>${esc(p.name)}</h3>
-            ${p.description ? `<p>${esc(p.description)}</p>` : ""}
-          </div>
-        </div>
-        ${outOfStock
-          ? `<button class="book-btn" disabled style="opacity:.5;cursor:not-allowed;">نفذت الكمية</button>`
-          : `<button class="book-btn" data-book="${esc(p.id)}">🛒 أضف للسلة</button>`}
-      </div>
-    `;
-  }).join("");
-
-  app.innerHTML = `
-    <div class="wrap">
-      <header class="hero">
-        <div class="brand-row">
-          <h1 class="brand display" id="storeTitle">QR CODE STORE</h1>
-          <img src="${esc(state.settings.logo || defaultLogoSrc())}" alt="شعار QR CODE" class="logo-img">
-        </div>
-        <span class="eyebrow">${esc(state.settings.eyebrow || DEFAULT_EYEBROW)}</span>
-        <p class="lede">${esc(state.settings.lede || DEFAULT_LEDE)}</p>
-        <span class="contact-label">${esc(DEFAULT_CONTACT_LABEL)}</span>
-        <div class="contact-row">
-          <a href="https://wa.me/9647714623377" target="_blank" rel="noopener" class="social-btn" title="واتساب">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12c0 1.85.5 3.58 1.36 5.07L2 22l5.09-1.33A9.94 9.94 0 0 0 12 22c5.52 0 10-4.48 10-10S17.52 2 12 2zm0 18c-1.6 0-3.09-.44-4.36-1.2l-.31-.19-3.02.79.81-2.95-.2-.31A7.94 7.94 0 0 1 4 12c0-4.41 3.59-8 8-8s8 3.59 8 8-3.59 8-8 8zm4.36-5.86c-.24-.12-1.42-.7-1.64-.78-.22-.08-.38-.12-.54.12-.16.24-.62.78-.76.94-.14.16-.28.18-.52.06-.24-.12-1.02-.38-1.94-1.2-.72-.64-1.2-1.44-1.34-1.68-.14-.24-.02-.37.1-.49.11-.11.24-.28.36-.42.12-.14.16-.24.24-.4.08-.16.04-.3-.02-.42-.06-.12-.54-1.3-.74-1.78-.2-.47-.4-.4-.54-.41h-.46c-.16 0-.42.06-.64.3-.22.24-.84.82-.84 2s.86 2.32.98 2.48c.12.16 1.7 2.6 4.12 3.64.58.25 1.03.4 1.38.51.58.18 1.11.16 1.53.1.47-.07 1.42-.58 1.62-1.14.2-.56.2-1.04.14-1.14-.06-.1-.22-.16-.46-.28z"/></svg>
-          </a>
-          <a href="https://www.instagram.com/qr__iq" target="_blank" rel="noopener" class="social-btn" title="انستغرام">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r="1"/></svg>
-          </a>
-          <a href="https://www.tiktok.com/@qr__iq" target="_blank" rel="noopener" class="social-btn" title="تيك توك">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M16.5 2h-3v13.5a3 3 0 1 1-2.5-2.96V9.4A6.5 6.5 0 1 0 16.5 15.8V8.2a7.4 7.4 0 0 0 4.5 1.5V6.6a4.3 4.3 0 0 1-4.5-4.6z"/></svg>
-          </a>
-        </div>
-        <button class="ghost-btn" id="customOrderBtn" style="margin:16px auto 0;max-width:280px;">🎨 اطلب تصميمك الخاص</button>
-      </header>
-      ${searchBarHtml}
-      ${state.products.length === 0
-        ? `<div class="empty">لم تتم إضافة أي منتجات بعد.</div>`
-        : (visibleProducts.length === 0
-          ? `<div class="empty">لا توجد نتائج مطابقة لبحثك.</div>`
-          : `<div class="grid">${items}</div>`)}
-      ${state.reviews.length > 0 ? `
-        <div style="margin-top:36px;">
-          <h2 class="display" style="font-size:20px;text-align:center;margin-bottom:16px;">آراء عملائنا</h2>
-          <div class="grid">
-            ${state.reviews.map(r => `
-              <div style="background:var(--card);border-radius:16px;padding:16px;">
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                  <div style="font-weight:700;font-size:14px;">${esc(r.customer_name || "عميل")}</div>
-                  <div style="font-size:16px;color:#f5a623;white-space:nowrap;">${"⭐".repeat(r.customer_rating)}${"☆".repeat(5 - r.customer_rating)}</div>
-                </div>
-                ${r.customer_review ? `<p style="font-size:13px;margin:8px 0 0;">${esc(r.customer_review)}</p>` : ""}
-                <div class="hint" style="margin-top:8px;">${esc(r.product_name || "")}</div>
-              </div>
-            `).join("")}
-          </div>
-        </div>
-      ` : ""}
-      <div class="center" style="padding:24px 0 8px;display:flex;gap:16px;justify-content:center;flex-wrap:wrap;">
-        <button id="trackOrderLink" style="background:none;border:0;color:var(--muted);text-decoration:underline;font-family:'Cairo',sans-serif;font-size:13px;cursor:pointer;">تتبع طلبك</button>
-        ${state.settings.aboutUs ? `<button id="aboutLink" style="background:none;border:0;color:var(--muted);text-decoration:underline;font-family:'Cairo',sans-serif;font-size:13px;cursor:pointer;">من نحن</button>` : ""}
-        ${state.settings.policies ? `<button id="policiesLink" style="background:none;border:0;color:var(--muted);text-decoration:underline;font-family:'Cairo',sans-serif;font-size:13px;cursor:pointer;">السياسات والشروط</button>` : ""}
-      </div>
-    </div>
-  `;
-  // السلة ثابتة بالشريط العلوي خارج #app — نظهرها فقط في واجهة المتجر ونحدّث شارتها
-  const topCartBtn = document.getElementById("cartFab");
-  if (topCartBtn) topCartBtn.style.display = "flex";
-  updateCartBadge();
-
-  // النقر 3 مرات على عنوان المتجر يفتح تسجيل دخول الإدارة (بدون أي زر ظاهر)
-  const titleEl = document.getElementById("storeTitle");
-  if (titleEl) titleEl.addEventListener("click", handleTitleClickForAdmin);
-
-  // --- البحث الفوري: نعيد الرسم الكامل، لكن نعيد التركيز على حقل البحث وموضع المؤشر حتى لا ينقطع الكتابة ---
-  const searchInput = document.getElementById("storeSearchInput");
-  if (searchInput) {
-    searchInput.addEventListener("input", (e) => {
-      state.storeSearch = e.target.value;
-      const caret = e.target.selectionStart;
-      renderStore();
-      const newInput = document.getElementById("storeSearchInput");
-      if (newInput) { newInput.focus(); newInput.setSelectionRange(caret, caret); }
-    });
+// لوحة QR زخرفية مولَّدة برمجيًا (ثابتة بين الزيارات) تعكس هوية المتجر
+function sfQrArt(){
+  const N = 25; let s = 20240611, out = "", k = 0;
+  const rnd = () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const finder = (x, y) => (x < 8 && y < 8) || (x >= N - 8 && y < 8) || (x < 8 && y >= N - 8);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    if (finder(x, y) || (x >= 9 && x <= 15 && y >= 9 && y <= 15)) continue;
+    if (rnd() > .5) out += `<rect class="m" x="${x + .06}" y="${y + .06}" width=".88" height=".88" rx=".24" style="animation-delay:${(k++ % 60) * 14 + 120}ms"/>`;
   }
-  const sortSel = document.getElementById("storeSortSel");
-  if (sortSel) sortSel.addEventListener("change", () => { state.storeSort = sortSel.value; renderStore(); });
-  app.querySelectorAll("[data-open]").forEach(el => {
+  const f = (x, y) => `<rect x="${x}" y="${y}" width="7" height="7" rx="1.6" fill="currentColor"/><rect x="${x + 1}" y="${y + 1}" width="5" height="5" rx="1" fill="#EEF3FF"/><rect x="${x + 2}" y="${y + 2}" width="3" height="3" rx=".7" fill="currentColor"/>`;
+  return `<svg viewBox="0 0 ${N} ${N}" aria-hidden="true" fill="currentColor">${f(0, 0)}${f(N - 7, 0)}${f(0, N - 7)}${out}</svg>`;
+}
+
+function sfProductCard(p){
+  const colors = parseColors(p), sizes = parseSizes(p), vs = getVariantState(p.id);
+  if (vs.colorIdx >= colors.length) vs.colorIdx = 0;
+  const activeColor = colors[vs.colorIdx] || null;
+  const activeImages = activeColor?.images?.length ? activeColor.images : (p.image ? [p.image] : []);
+  if (vs.frame >= activeImages.length) vs.frame = 0;
+  const shownImage = activeImages[vs.frame] || "";
+  const is3d = activeColor?.type === "3d" && activeImages.length > 1;
+  const stock = (p.stock !== undefined && p.stock !== null && p.stock !== "") ? Number(p.stock) : null;
+  const outOfStock = stock !== null && stock <= 0;
+  const lowStock = stock !== null && stock > 0 && stock <= 5;
+  const isNew = p.created_at && Date.now() - new Date(p.created_at) < 14 * 864e5;
+  const wished = wishSet.has(String(p.id));
+  const imgTag = shownImage
+    ? `<img id="img-${esc(p.id)}" src="${esc(shownImage)}" alt="${esc(p.name)}" style="object-position:${esc(p.image_position || '50% 50%')};" draggable="false" loading="lazy" decoding="async">`
+    : `<span class="ph-ico">${SF_ICONS.box}</span>`;
+  const colorRow = colors.length ? `
+    <div class="color-row" data-colors="${esc(p.id)}">
+      ${colors.map((c, i) => `<button type="button" class="color-dot ${i === vs.colorIdx ? 'active' : ''}" data-cidx="${i}" style="background:${esc(c.hex || '#ccc')}" title="${esc(c.name || '')}" aria-label="${esc(c.name || 'لون ' + (i + 1))}"></button>`).join("")}
+    </div>` : "";
+  const sizeRow = sizes.length ? `
+    <div class="size-row" data-sizes="${esc(p.id)}">
+      ${sizes.map(s => `<button type="button" class="size-chip ${vs.size === s ? 'active' : ''}" data-size="${esc(s)}">${esc(s)}</button>`).join("")}
+    </div>` : "";
+  return `
+    <article class="card" data-pid="${esc(p.id)}">
+      <div class="img ${shownImage ? 'skel' : ''}" id="imgwrap-${esc(p.id)}">
+        ${imgTag}
+        <div class="sf-badges">
+          ${outOfStock ? `<span class="sf-badge out">نفذت الكمية</span>` : ""}
+          ${!outOfStock && p.featured ? `<span class="sf-badge feat">✦ مميز</span>` : ""}
+          ${!outOfStock && !p.featured && isNew ? `<span class="sf-badge new">جديد</span>` : ""}
+          ${lowStock ? `<span class="sf-badge low">متبقي ${stock} فقط</span>` : ""}
+        </div>
+        <button type="button" class="sf-wish ${wished ? 'on' : ''}" data-wish="${esc(p.id)}" aria-label="${wished ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}" aria-pressed="${wished}">${SF_ICONS.heart}</button>
+        ${is3d ? `<span class="rotate-badge">🔄 اسحب للتدوير</span>` : ""}
+      </div>
+      ${colorRow}${sizeRow}
+      <div class="body">
+        <div class="info" data-open="${esc(p.id)}" style="cursor:pointer;" role="button" tabindex="0">
+          ${p.category ? `<span class="sf-cat-label">${esc(p.category)}</span>` : ""}
+          <h3>${esc(p.name)}</h3>
+          ${p.description ? `<p>${esc(p.description)}</p>` : ""}
+        </div>
+        <div class="sf-price">${money(p.price)} <small>د.ع</small></div>
+      </div>
+      ${outOfStock
+        ? `<button class="book-btn" disabled>نفذت الكمية</button>`
+        : `<button class="book-btn" data-book="${esc(p.id)}">أضف للسلة</button>`}
+    </article>`;
+}
+
+function sfVisibleProducts(){
+  const q = (state.storeSearch || "").trim().toLowerCase();
+  let list = state.products.filter(p => {
+    const okS = !q || (p.name || "").toLowerCase().includes(q) || (p.description || "").toLowerCase().includes(q) || (p.category || "").toLowerCase().includes(q);
+    const okC = state.storeCategory === "all" || (state.storeCategory === "__wish" ? wishSet.has(String(p.id)) : p.category === state.storeCategory);
+    return okS && okC;
+  });
+  if (state.storeSort === "low") list = list.slice().sort((a, b) => Number(a.price) - Number(b.price));
+  else if (state.storeSort === "high") list = list.slice().sort((a, b) => Number(b.price) - Number(a.price));
+  return list;
+}
+
+// يرسم شبكة المنتجات فقط (بدون إعادة رسم الصفحة) — يحافظ على تركيز حقل البحث ويمنع الوميض
+function paintProducts(){
+  const host = document.getElementById("sfGrid");
+  if (!host) return;
+  const list = sfVisibleProducts();
+  const cnt = document.getElementById("sfCount");
+  if (cnt) cnt.textContent = list.length ? `${list.length.toLocaleString("ar")} منتج` : "";
+  if (state.products.length === 0) {
+    host.innerHTML = `<div class="empty"><div class="ico">${SF_ICONS.box}</div><h3>قريبًا</h3><p>لم تتم إضافة منتجات بعد، لكن يمكنك طلب تصميمك الخاص الآن.</p><button class="sf-btn sf-btn-primary" data-act="custom">🎨 اطلب تصميمك الخاص</button></div>`;
+  } else if (!list.length) {
+    host.innerHTML = `<div class="empty"><div class="ico">${SF_ICONS.search}</div><h3>لا توجد نتائج مطابقة</h3><p>جرّب كلمة بحث أخرى أو غيّر التصنيف.</p><button class="sf-btn sf-btn-primary sf-btn-sm" data-act="reset">عرض كل المنتجات</button></div>`;
+  } else {
+    host.innerHTML = `<div class="grid">${list.map(sfProductCard).join("")}</div>`;
+  }
+  bindProducts(host);
+}
+
+function bindProducts(host){
+  host.querySelectorAll('[data-act="custom"]').forEach(b => b.onclick = () => openCustomOrderModal());
+  host.querySelectorAll('[data-act="reset"]').forEach(b => b.onclick = () => { state.storeSearch = ""; state.storeCategory = "all"; syncToolbar(); paintProducts(); });
+  host.querySelectorAll(".img img").forEach(img => {
+    const done = () => img.parentElement.classList.remove("skel");
+    if (img.complete) done(); else { img.addEventListener("load", done, { once: true }); img.addEventListener("error", done, { once: true }); }
+  });
+  host.querySelectorAll("[data-open]").forEach(el => {
     el.addEventListener("click", () => openProductModal(el.dataset.open));
     el.addEventListener("keydown", e => { if (e.key === "Enter") openProductModal(el.dataset.open); });
   });
-  app.querySelectorAll("[data-cat]").forEach(chip => {
-    chip.addEventListener("click", () => {
-      state.storeCategory = chip.dataset.cat;
-      renderStore();
-    });
-  });
-
-  // --- تفاعل الألوان: النقر على أي لون يبدّل صورة البطاقة فورًا دون إعادة رسم الصفحة كاملة ---
-  app.querySelectorAll("[data-colors]").forEach(row => {
+  host.querySelectorAll(".card .img").forEach(el => el.addEventListener("click", e => {
+    if (e.target.closest(".sf-wish") || sfDrag.moved) return;
+    openProductModal(el.closest(".card").dataset.pid);
+  }));
+  host.querySelectorAll("[data-wish]").forEach(btn => btn.addEventListener("click", e => {
+    e.stopPropagation();
+    const on = toggleWish(btn.dataset.wish);
+    btn.classList.toggle("on", on); btn.setAttribute("aria-pressed", on);
+    btn.classList.remove("pop"); void btn.offsetWidth; btn.classList.add("pop");
+    showToast(on ? "أُضيف للمفضلة" : "أُزيل من المفضلة");
+    const chip = document.getElementById("sfWishChip");
+    if (chip) { chip.style.display = wishSet.size ? "" : "none"; chip.querySelector("small").textContent = wishSet.size.toLocaleString("ar"); }
+    if (!on && state.storeCategory === "__wish") paintProducts();
+  }));
+  host.querySelectorAll("[data-colors]").forEach(row => {
     const pid = row.dataset.colors;
     const p = state.products.find(x => String(x.id) === String(pid));
     if (!p) return;
     const colors = parseColors(p);
-    row.querySelectorAll("[data-cidx]").forEach(dot => {
-      dot.addEventListener("click", () => {
-        const vs = getVariantState(pid);
-        vs.colorIdx = Number(dot.dataset.cidx);
-        vs.frame = 0;
-        row.querySelectorAll("[data-cidx]").forEach(d => d.classList.remove("active"));
-        dot.classList.add("active");
-        const color = colors[vs.colorIdx];
-        const images = color?.images?.length ? color.images : (p.image ? [p.image] : []);
-        const imgEl = document.getElementById(`img-${pid}`);
-        if (imgEl && images.length) imgEl.src = images[0];
-        const wrap = document.getElementById(`imgwrap-${pid}`);
-        const existingBadge = wrap.querySelector(".rotate-badge");
-        const is3d = color?.type === "3d" && images.length > 1;
-        if (is3d && !existingBadge) {
-          wrap.insertAdjacentHTML("beforeend", `<span class="rotate-badge" title="اسحب يمينًا أو يسارًا للتدوير">🔄 اسحب للتدوير</span>`);
-        } else if (!is3d && existingBadge) {
-          existingBadge.remove();
-        }
-      });
-    });
+    row.querySelectorAll("[data-cidx]").forEach(dot => dot.addEventListener("click", () => {
+      const vs = getVariantState(pid);
+      vs.colorIdx = Number(dot.dataset.cidx); vs.frame = 0;
+      row.querySelectorAll("[data-cidx]").forEach(d => d.classList.remove("active"));
+      dot.classList.add("active");
+      const color = colors[vs.colorIdx];
+      const images = color?.images?.length ? color.images : (p.image ? [p.image] : []);
+      const imgEl = document.getElementById(`img-${pid}`);
+      if (imgEl && images.length) imgEl.src = images[0];
+      const wrap = document.getElementById(`imgwrap-${pid}`);
+      const badge = wrap.querySelector(".rotate-badge");
+      const is3d = color?.type === "3d" && images.length > 1;
+      if (is3d && !badge) wrap.insertAdjacentHTML("beforeend", `<span class="rotate-badge">🔄 اسحب للتدوير</span>`);
+      else if (!is3d && badge) badge.remove();
+    }));
   });
-
-  // --- تفاعل القياسات: اختيار قياس واحد فقط لكل منتج ---
-  app.querySelectorAll("[data-sizes]").forEach(row => {
+  host.querySelectorAll("[data-sizes]").forEach(row => {
     const pid = row.dataset.sizes;
-    row.querySelectorAll("[data-size]").forEach(chip => {
-      chip.addEventListener("click", () => {
-        const vs = getVariantState(pid);
-        vs.size = vs.size === chip.dataset.size ? null : chip.dataset.size;
-        row.querySelectorAll("[data-size]").forEach(c => c.classList.remove("active"));
-        if (vs.size) chip.classList.add("active");
-      });
-    });
+    row.querySelectorAll("[data-size]").forEach(chip => chip.addEventListener("click", () => {
+      const vs = getVariantState(pid);
+      vs.size = vs.size === chip.dataset.size ? null : chip.dataset.size;
+      row.querySelectorAll("[data-size]").forEach(c => c.classList.remove("active"));
+      if (vs.size) chip.classList.add("active");
+    }));
   });
-
-  // --- تدوير 3D: سحب أفقي فوق صورة أي لون معلَّم كـ 3D يبدّل بين إطاراتها (يحاكي تقليب المنتج) ---
-  app.querySelectorAll(".card").forEach(card => {
-    const pid = card.dataset.pid;
-    const p = state.products.find(x => String(x.id) === String(pid));
+  host.querySelectorAll("[data-book]").forEach(btn => btn.addEventListener("click", () => {
+    const pid = btn.dataset.book;
+    const p = state.products.find(x => String(x.id) === pid);
     if (!p) return;
-    const wrap = card.querySelector(".img");
-    if (!wrap) return;
-    let dragging = false, startX = 0, startFrame = 0;
-    function currentImages(){
-      const vs = getVariantState(pid);
-      const color = parseColors(p)[vs.colorIdx];
-      return (color?.type === "3d" && color.images?.length > 1) ? color.images : null;
+    const sizes = parseSizes(p), vs = getVariantState(pid);
+    if (sizes.length && !vs.size) {
+      showToast("الرجاء اختيار القياس أولًا", "err");
+      const row = host.querySelector(`[data-sizes="${CSS.escape(pid)}"]`);
+      if (row) { row.animate([{ transform: "translateX(0)" }, { transform: "translateX(-6px)" }, { transform: "translateX(6px)" }, { transform: "translateX(0)" }], { duration: 300 }); }
+      return;
     }
-    function pointerX(e){ return (e.touches ? e.touches[0] : e).clientX; }
-    function onDown(e){
-      const images = currentImages();
-      if (!images) return;
-      dragging = true;
-      startX = pointerX(e);
-      startFrame = getVariantState(pid).frame;
-      e.preventDefault();
-    }
-    function onMove(e){
-      if (!dragging) return;
-      const images = currentImages();
-      if (!images) return;
-      const dx = pointerX(e) - startX;
-      const step = 18; // كل 18px سحب = إطار واحد
-      const delta = Math.round(dx / step);
-      const vs = getVariantState(pid);
-      let next = (startFrame - delta) % images.length;
-      if (next < 0) next += images.length;
-      if (next !== vs.frame) {
-        vs.frame = next;
-        const imgEl = document.getElementById(`img-${pid}`);
-        if (imgEl) imgEl.src = images[next];
-      }
-    }
-    function onUp(){ dragging = false; }
-    wrap.addEventListener("mousedown", onDown);
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
-    wrap.addEventListener("touchstart", onDown, { passive:false });
-    window.addEventListener("touchmove", onMove, { passive:true });
-    window.addEventListener("touchend", onUp);
-  });
+    const activeColor = parseColors(p)[vs.colorIdx] || null;
+    addToCart(p, { colorName: activeColor?.name || null, size: vs.size || null });
+    flashButton(btn, "✓ أُضيف للسلة");
+    updateCartBadge(true);
+  }));
+}
 
-  app.querySelectorAll("[data-book]").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const pid = btn.dataset.book;
-      const p = state.products.find(x => String(x.id) === pid);
-      const sizes = parseSizes(p);
-      const vs = getVariantState(pid);
-      if (sizes.length && !vs.size) {
-        showToast("الرجاء اختيار القياس أولًا", "err");
-        return;
-      }
-      const colors = parseColors(p);
-      const activeColor = colors[vs.colorIdx] || null;
-      addToCart(p, { colorName: activeColor?.name || null, size: vs.size || null });
-      flashButton(btn, "✓ أُضيف للسلة");
-      updateCartBadge();
-    });
-  });
-  document.getElementById("customOrderBtn").addEventListener("click", () => {
-    openCustomOrderModal();
-  });
+// سحب أفقي لتدوير صور 3D — مستمعو النافذة تُسجَّل مرة واحدة فقط (بدل تراكمها مع كل إعادة رسم)
+const sfDrag = { on: false, pid: null, startX: 0, startFrame: 0, moved: false, bound: false };
+function sfBindDragOnce(){
+  if (sfDrag.bound) return; sfDrag.bound = true;
+  const px = e => (e.touches ? e.touches[0] : e).clientX;
+  const frames = pid => {
+    const p = state.products.find(x => String(x.id) === String(pid));
+    const c = p && parseColors(p)[getVariantState(pid).colorIdx];
+    return (c?.type === "3d" && c.images?.length > 1) ? c.images : null;
+  };
+  const down = e => {
+    const wrap = e.target.closest && e.target.closest("#sfGrid .card .img");
+    if (!wrap || e.target.closest(".sf-wish")) return;
+    const pid = wrap.closest(".card").dataset.pid;
+    if (!frames(pid)) return;
+    sfDrag.on = true; sfDrag.pid = pid; sfDrag.startX = px(e); sfDrag.startFrame = getVariantState(pid).frame; sfDrag.moved = false;
+  };
+  const move = e => {
+    if (!sfDrag.on) return;
+    const imgs = frames(sfDrag.pid); if (!imgs) return;
+    const dx = px(e) - sfDrag.startX;
+    if (Math.abs(dx) > 6) sfDrag.moved = true;
+    let next = (sfDrag.startFrame - Math.round(dx / 18)) % imgs.length; if (next < 0) next += imgs.length;
+    const vs = getVariantState(sfDrag.pid);
+    if (next !== vs.frame) { vs.frame = next; const el = document.getElementById(`img-${sfDrag.pid}`); if (el) el.src = imgs[next]; }
+  };
+  const up = () => { if (sfDrag.on) { sfDrag.on = false; setTimeout(() => { sfDrag.moved = false; }, 30); } };
+  document.addEventListener("mousedown", down);
+  document.addEventListener("touchstart", down, { passive: true });
+  window.addEventListener("mousemove", move);
+  window.addEventListener("touchmove", move, { passive: true });
+  window.addEventListener("mouseup", up);
+  window.addEventListener("touchend", up);
+}
+
+function syncToolbar(){
+  const inp = document.getElementById("storeSearchInput"); if (inp) inp.value = state.storeSearch;
+  const sel = document.getElementById("storeSortSel"); if (sel) sel.value = state.storeSort;
+  document.querySelectorAll("#sfCats [data-cat]").forEach(c => c.classList.toggle("active", c.dataset.cat === state.storeCategory));
+}
+
+function sfScrollTo(id){ const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }
+
+let sfScrollBound = false, sfObserver = null;
+// يحرّك أزرار (السلة/الوضع) الثابتة لتبقى محاذية للشريط العلوي حتى مع وجود شريط الإعلان، ويُظهر زر واتساب العائم بعد التمرير
+function sfOnScroll(){
+  const n = document.getElementById("sfNav"); if (!n) return;
+  n.classList.toggle("scrolled", window.scrollY > 8);
+  const a = document.querySelector(".sf-announce"), tb = document.querySelector(".top-bar");
+  if (tb && document.body.classList.contains("sf-active")) tb.style.top = (Math.max(0, (a ? a.offsetHeight : 0) - window.scrollY) + 11) + "px";
+  const fab = document.querySelector(".sf-wa-fab"); if (fab) fab.classList.toggle("show", window.scrollY > 500);
+}
+function renderStore(){
+  document.body.classList.add("sf-active");
+  const cats = Array.from(new Set(state.products.map(p => p.category).filter(Boolean)));
+  const catCount = c => state.products.filter(p => p.category === c).length;
+  const logoSrc = esc(state.settings.logo || defaultLogoSrc());
+  const wa = waNumber();
+  const year = new Date().getFullYear();
+  const fbIcons = `
+    <a href="https://wa.me/${wa}" target="_blank" rel="noopener" class="social-btn" title="واتساب" aria-label="واتساب">${SF_ICONS.wa.replace('width="22" height="22"', 'width="20" height="20"')}</a>
+    <a href="https://www.instagram.com/qr__iq" target="_blank" rel="noopener" class="social-btn" title="انستغرام" aria-label="انستغرام"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r="1"/></svg></a>
+    <a href="https://www.tiktok.com/@qr__iq" target="_blank" rel="noopener" class="social-btn" title="تيك توك" aria-label="تيك توك"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M16.5 2h-3v13.5a3 3 0 1 1-2.5-2.96V9.4A6.5 6.5 0 1 0 16.5 15.8V8.2a7.4 7.4 0 0 0 4.5 1.5V6.6a4.3 4.3 0 0 1-4.5-4.6z"/></svg></a>`;
+
+  app.innerHTML = `
+  <div class="sf">
+    <a class="sf-skip" href="#products">تخطَّ إلى المنتجات</a>
+    <div class="sf-announce">${SF_CONFIG.announce}</div>
+    <nav class="sf-nav" id="sfNav" aria-label="التنقل الرئيسي">
+      <div class="sf-container">
+        <div class="sf-brand" id="storeTitle" title="QR CODE"><img src="${logoSrc}" alt="شعار QR CODE" class="logo-img-sf" width="38" height="38"><span class="sf-brand-name">QR CODE</span></div>
+        <div class="sf-links">
+          <a href="#services">خدماتنا</a><a href="#products">المنتجات</a><a href="#how">كيف نعمل</a><a href="#faq">الأسئلة الشائعة</a>
+        </div>
+        <a class="sf-btn sf-btn-wa sf-btn-sm sf-nav-cta" href="https://wa.me/${wa}" target="_blank" rel="noopener">${SF_ICONS.wa.replace('width="22" height="22"', 'width="18" height="18"')} تواصل عبر واتساب</a>
+      </div>
+    </nav>
+
+    <main id="main">
+    <div class="sf-container sf-hero-wrap">
+      <section class="sf-hero sf-reveal" aria-labelledby="heroTitle">
+        <div class="sf-hero-grid">
+          <div>
+            <span class="sf-pill">${esc(state.settings.eyebrow || DEFAULT_EYEBROW)}</span>
+            <h1 id="heroTitle">${SF_CONFIG.headline}</h1>
+            <p class="sf-lede">${esc(state.settings.lede || DEFAULT_LEDE)}</p>
+            <div class="sf-cta-row">
+              <a class="sf-btn sf-btn-light" href="#products" id="heroBrowse">تصفّح المنتجات ↓</a>
+              <button class="sf-btn sf-btn-glass" id="customOrderBtn" type="button">🎨 اطلب تصميمك الخاص</button>
+            </div>
+            <span class="contact-label">${esc(DEFAULT_CONTACT_LABEL)}</span>
+            <div class="contact-row">${fbIcons}</div>
+          </div>
+          <div class="sf-art" aria-hidden="true">
+            <div class="sf-art-card">${sfQrArt()}<div class="sf-art-logo"><img src="logo.png" alt="" width="64" height="64"></div></div>
+            <span class="sf-chip c1">${SF_ICONS.print} طباعة</span>
+            <span class="sf-chip c2">${SF_ICONS.stitch} تطريز</span>
+            <span class="sf-chip c3">${SF_ICONS.laser} ليزر</span>
+          </div>
+        </div>
+      </section>
+
+      <div class="sf-trust sf-reveal">
+        ${SF_CONFIG.trust.map(t => `<div class="sf-trust-item"><span class="sf-ico">${SF_ICONS[t.icon]}</span><div><b>${esc(t.t)}</b><span>${esc(t.s)}</span></div></div>`).join("")}
+      </div>
+    </div>
+
+    <section class="sf-section" id="services">
+      <div class="sf-container">
+        <div class="sf-head sf-reveal"><div><span class="sf-kicker">ماذا نقدّم</span><h2>خدماتنا</h2><p>كل ما تحتاجه للتخصيص تحت سقف واحد — من الفكرة حتى التسليم.</p></div></div>
+        <div class="sf-services">
+          ${SF_CONFIG.services.map(s => `
+            <div class="sf-service sf-reveal">
+              <span class="sf-ico">${SF_ICONS[s.icon]}</span>
+              <h3>${esc(s.t)}</h3><p>${esc(s.d)}</p>
+              <button type="button" data-act="custom">اطلب الآن <span aria-hidden="true">←</span></button>
+            </div>`).join("")}
+        </div>
+      </div>
+    </section>
+
+    <section class="sf-section" id="products">
+      <div class="sf-container">
+        <div class="sf-head sf-reveal"><div><span class="sf-kicker">المتجر</span><h2>منتجاتنا</h2></div><span class="sf-count" id="sfCount"></span></div>
+        ${state.products.length ? `
+        <div class="sf-toolbar" role="search">
+          <div class="sf-toolbar-top">
+            <div class="sf-search">${SF_ICONS.search}
+              <input type="search" id="storeSearchInput" placeholder="ابحث عن منتج…" value="${esc(state.storeSearch)}" autocomplete="off" aria-label="بحث عن منتج">
+              <button type="button" class="clr" id="sfClear" aria-label="مسح البحث">✕</button>
+            </div>
+            <select id="storeSortSel" class="sf-sort" aria-label="ترتيب المنتجات">
+              <option value="new">الأحدث</option><option value="low">السعر: الأقل</option><option value="high">السعر: الأعلى</option>
+            </select>
+          </div>
+          <div class="sf-cats" id="sfCats">
+            <button type="button" class="sf-cat" data-cat="all">الكل</button>
+            ${cats.map(c => `<button type="button" class="sf-cat" data-cat="${esc(c)}">${esc(c)} <small>${catCount(c).toLocaleString("ar")}</small></button>`).join("")}
+            <button type="button" class="sf-cat" data-cat="__wish" id="sfWishChip" style="${wishSet.size ? "" : "display:none"}">♥ المفضلة <small>${wishSet.size.toLocaleString("ar")}</small></button>
+          </div>
+        </div>` : ""}
+        <div id="sfGrid" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <section class="sf-section" id="how">
+      <div class="sf-container">
+        <div class="sf-head sf-reveal"><div><span class="sf-kicker">بسيطة وسريعة</span><h2>كيف نعمل</h2><p>أربع خطوات من اختيارك إلى وصول الطلب إلى باب بيتك.</p></div></div>
+        <div class="sf-steps">
+          ${SF_CONFIG.steps.map((s, i) => `<div class="sf-step sf-reveal"><div class="sf-step-n">${(i + 1).toLocaleString("en")}</div><h3>${esc(s.t)}</h3><p>${esc(s.d)}</p></div>`).join("")}
+        </div>
+      </div>
+    </section>
+
+    ${state.reviews.length ? `
+    <section class="sf-section" id="reviews">
+      <div class="sf-container">
+        <div class="sf-head sf-reveal"><div><span class="sf-kicker">ثقة عملائنا</span><h2>آراء عملائنا</h2></div></div>
+        <div class="sf-reviews">
+          ${state.reviews.map(r => { const n = Math.max(0, Math.min(5, Number(r.customer_rating) || 0)); const nm = r.customer_name || "عميل"; return `
+            <div class="sf-review sf-reveal">
+              <div class="top"><span class="sf-avatar">${esc(Array.from(nm.trim())[0] || "ع")}</span>
+                <div><div class="who">${esc(nm)}</div><div class="sf-stars" aria-label="${n} من 5">${"★".repeat(n)}<i>${"★".repeat(5 - n)}</i></div></div></div>
+              ${r.customer_review ? `<p>${esc(r.customer_review)}</p>` : ""}
+              ${r.product_name ? `<span class="prod">${esc(r.product_name)}</span>` : ""}
+            </div>`; }).join("")}
+        </div>
+      </div>
+    </section>` : ""}
+
+    <section class="sf-section" id="faq">
+      <div class="sf-container">
+        <div class="sf-head sf-reveal" style="justify-content:center;text-align:center;"><div><span class="sf-kicker">هل لديك سؤال؟</span><h2>الأسئلة الشائعة</h2></div></div>
+        <div class="sf-faq sf-reveal">
+          ${SF_CONFIG.faqs.map(f => `<details><summary>${esc(f.q)}</summary><p>${esc(f.a)}</p></details>`).join("")}
+        </div>
+      </div>
+    </section>
+
+    <section class="sf-section">
+      <div class="sf-container">
+        <div class="sf-cta sf-reveal">
+          <h2>عندك فكرة؟ خلّينا نحوّلها لواقع</h2>
+          <p>صِف لنا ما تريد أو أرسل تصميمك، وسنعود إليك بالتفاصيل بسرعة.</p>
+          <div class="sf-cta-row">
+            <button class="sf-btn sf-btn-light" type="button" data-act="custom">🎨 اطلب تصميمك الخاص</button>
+            <a class="sf-btn sf-btn-glass" href="https://wa.me/${wa}" target="_blank" rel="noopener">${SF_ICONS.wa.replace('width="22" height="22"', 'width="18" height="18"')} راسلنا على واتساب</a>
+          </div>
+        </div>
+      </div>
+    </section>
+    </main>
+
+    <footer class="sf-footer">
+      <div class="sf-container">
+        <div class="sf-footer-grid">
+          <div>
+            <div class="sf-brand"><img src="${logoSrc}" alt="" width="38" height="38"><span class="sf-brand-name">QR CODE</span></div>
+            <p>${esc(state.settings.eyebrow || DEFAULT_EYEBROW)} — نحوّل أفكارك إلى منتجات مخصصة بجودة عالية وتوصيل لجميع المحافظات.</p>
+          </div>
+          <div><h4>روابط سريعة</h4><ul>
+            <li><a href="#services">خدماتنا</a></li><li><a href="#products">المنتجات</a></li><li><a href="#how">كيف نعمل</a></li>
+            <li><button type="button" id="trackOrderLink">تتبع طلبك</button></li>
+            ${state.settings.aboutUs ? `<li><button type="button" id="aboutLink">من نحن</button></li>` : ""}
+            ${state.settings.policies ? `<li><button type="button" id="policiesLink">السياسات والشروط</button></li>` : ""}
+          </ul></div>
+          <div><h4>تواصل معنا</h4><div class="contact-row">${fbIcons}</div></div>
+        </div>
+        <div class="sf-copy"><span>© ${year.toLocaleString("en")} QR CODE. جميع الحقوق محفوظة.</span><span>طباعة · تطريز · ليزر</span></div>
+      </div>
+    </footer>
+    <a class="sf-wa-fab" href="https://wa.me/${wa}" target="_blank" rel="noopener" aria-label="تواصل عبر واتساب">${SF_ICONS.wa.replace('width="22" height="22"', 'width="28" height="28"')}</a>
+  </div>`;
+
+  const topCartBtn = document.getElementById("cartFab");
+  if (topCartBtn) topCartBtn.style.display = "flex";
+  updateCartBadge();
+
+  const titleEl = document.getElementById("storeTitle");
+  if (titleEl) titleEl.addEventListener("click", handleTitleClickForAdmin);
+
+  // أدوات البحث والترتيب والتصنيف (تُحدّث الشبكة فقط)
+  syncToolbar();
+  const searchInput = document.getElementById("storeSearchInput");
+  if (searchInput) {
+    let t; searchInput.addEventListener("input", e => { state.storeSearch = e.target.value; clearTimeout(t); t = setTimeout(paintProducts, 120); });
+    document.getElementById("sfClear").onclick = () => { state.storeSearch = ""; searchInput.value = ""; paintProducts(); searchInput.focus(); };
+  }
+  const sortSel = document.getElementById("storeSortSel");
+  if (sortSel) sortSel.addEventListener("change", () => { state.storeSort = sortSel.value; paintProducts(); });
+  document.querySelectorAll("#sfCats [data-cat]").forEach(chip => chip.addEventListener("click", () => {
+    state.storeCategory = chip.dataset.cat; syncToolbar(); paintProducts();
+  }));
+  paintProducts();
+  sfBindDragOnce();
+
+  app.querySelectorAll('.sf-service [data-act="custom"], .sf-cta [data-act="custom"]').forEach(b => b.onclick = () => openCustomOrderModal());
+  document.getElementById("customOrderBtn").addEventListener("click", () => openCustomOrderModal());
   document.getElementById("trackOrderLink").addEventListener("click", () => openTrackOrderModal());
-  const aboutLink = document.getElementById("aboutLink");
-  if (aboutLink) aboutLink.addEventListener("click", () => openAboutModal());
-  const policiesLink = document.getElementById("policiesLink");
-  if (policiesLink) policiesLink.addEventListener("click", () => openPoliciesModal());
+  const aboutLink = document.getElementById("aboutLink"); if (aboutLink) aboutLink.addEventListener("click", () => openAboutModal());
+  const policiesLink = document.getElementById("policiesLink"); if (policiesLink) policiesLink.addEventListener("click", () => openPoliciesModal());
+
+  // ظل الشريط العلوي عند التمرير
+  const nav = document.getElementById("sfNav");
+  if (!sfScrollBound) { sfScrollBound = true; window.addEventListener("scroll", sfOnScroll, { passive: true }); window.addEventListener("resize", sfOnScroll); }
+  sfOnScroll();
+
+  // ظهور تدريجي عند التمرير
+  if (sfObserver) sfObserver.disconnect();
+  if ("IntersectionObserver" in window && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    document.documentElement.classList.add("js-reveal");
+    sfObserver = new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting) { en.target.classList.add("in"); sfObserver.unobserve(en.target); } }), { rootMargin: "0px 0px -8% 0px", threshold: .05 });
+    app.querySelectorAll(".sf-reveal").forEach(el => sfObserver.observe(el));
+  } else document.documentElement.classList.remove("js-reveal");
 }
 
 /* ---------- صفحة المنتج: معرض صور + رابط مباشر #p=ID + مشاركة ---------- */
@@ -780,29 +977,42 @@ function openProductModal(pid, push = true){
   if (!p) { showToast("المنتج غير متاح حاليًا", "err"); if (/^#p=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search); return; }
   const colors = parseColors(p), sizes = parseSizes(p), vs = getVariantState(p.id);
   if (vs.colorIdx >= colors.length) vs.colorIdx = 0;
-  const out = (p.stock !== undefined && p.stock !== null) && Number(p.stock) <= 0;
+  const stock = (p.stock !== undefined && p.stock !== null && p.stock !== "") ? Number(p.stock) : null;
+  const out = stock !== null && stock <= 0;
+  const short = String(p.id).slice(0, 8);
+  const shareUrl = location.origin + location.pathname + "#p=" + short;
   const galleryOf = () => {
     const ac = colors[vs.colorIdx];
     const list = ac && ac.images && ac.images.length ? ac.images : (p.image ? [p.image] : []);
     return Array.from(new Set(list));
   };
+  const waText = encodeURIComponent(`مرحبًا، أستفسر عن: ${p.name}\n${shareUrl}`);
   modalBg.innerHTML = `
-    <div class="modal modal-lg">
+    <div class="modal modal-lg" role="dialog" aria-modal="true" aria-label="${esc(p.name)}">
       <div class="modal-lg-head"><div><h2>${esc(p.name)}</h2><p>${money(p.price)} د.ع</p></div><button class="close-x" id="closeModal" aria-label="إغلاق">✕</button></div>
       <div class="modal-lg-body">
         <div id="pmGal"></div>
         ${p.description ? `<p>${esc(p.description)}</p>` : ""}
-        ${colors.length ? `<div class="color-row" id="pmColors">${colors.map((c, i) => `<button type="button" class="color-dot ${i === vs.colorIdx ? "active" : ""}" data-pc="${i}" style="background:${esc(c.hex || "#ccc")}" title="${esc(c.name || "")}" aria-label="${esc(c.name || "لون " + (i + 1))}"></button>`).join("")}</div>` : ""}
-        ${sizes.length ? `<div class="size-row">${sizes.map(sz => `<button type="button" class="size-chip ${vs.size === sz ? "active" : ""}" data-psize="${esc(sz)}">${esc(sz)}</button>`).join("")}</div>` : ""}
-        ${out ? `<button class="book-btn" disabled style="opacity:.5">نفذت الكمية</button>` : `<button class="book-btn" id="pmAdd">🛒 أضف للسلة</button>`}
-        <button class="ghost-btn" id="pmShare" style="margin-top:10px;">🔗 مشاركة المنتج</button>
+        ${stock !== null && stock > 0 && stock <= 5 ? `<p style="color:#B54708;font-weight:700;margin:0 0 4px;">⚠ متبقي ${stock} فقط</p>` : ""}
+        ${colors.length ? `<span class="pm-label">اللون</span><div class="color-row" id="pmColors" style="padding:8px 0 0;">${colors.map((c, i) => `<button type="button" class="color-dot ${i === vs.colorIdx ? "active" : ""}" data-pc="${i}" style="background:${esc(c.hex || "#ccc")}" title="${esc(c.name || "")}" aria-label="${esc(c.name || "لون " + (i + 1))}"></button>`).join("")}</div>` : ""}
+        ${sizes.length ? `<span class="pm-label">القياس</span><div class="size-row" style="padding:8px 0 0;">${sizes.map(sz => `<button type="button" class="size-chip ${vs.size === sz ? "active" : ""}" data-psize="${esc(sz)}">${esc(sz)}</button>`).join("")}</div>` : ""}
+        <div class="pm-actions">
+          ${out ? `<button class="book-btn" disabled>نفذت الكمية</button>` : `<button class="book-btn" id="pmAdd">🛒 أضف للسلة</button>`}
+          <div class="pm-row">
+            <a class="btn-wa" href="https://wa.me/${waNumber()}?text=${waText}" target="_blank" rel="noopener">استفسر عبر واتساب</a>
+            <button class="ghost-btn" id="pmShare" style="width:auto;padding:0 18px;">🔗 مشاركة</button>
+          </div>
+        </div>
       </div>
     </div>`;
   const paintGal = () => {
     const g = galleryOf(), box = document.getElementById("pmGal");
-    box.innerHTML = (g.length ? `<img id="pmMain" src="${esc(g[0])}" alt="${esc(p.name)}" style="width:100%;border-radius:14px;max-height:60vh;object-fit:contain;">` : "")
-      + (g.length > 1 ? `<div class="size-row" style="margin:10px 0;">${g.map((x, i) => `<button type="button" class="size-chip" data-pm="${i}" aria-label="صورة ${i + 1}"><img src="${esc(x)}" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:8px;"></button>`).join("")}</div>` : "");
-    box.querySelectorAll("[data-pm]").forEach(b => b.onclick = () => { document.getElementById("pmMain").src = g[+b.dataset.pm]; });
+    box.innerHTML = (g.length ? `<img id="pmMain" class="pm-gal-main" src="${esc(g[0])}" alt="${esc(p.name)}">` : "")
+      + (g.length > 1 ? `<div class="pm-thumbs">${g.map((x, i) => `<button type="button" data-pm="${i}" class="${i === 0 ? "active" : ""}" aria-label="صورة ${i + 1}"><img src="${esc(x)}" alt=""></button>`).join("")}</div>` : "");
+    box.querySelectorAll("[data-pm]").forEach(b => b.onclick = () => {
+      document.getElementById("pmMain").src = g[+b.dataset.pm];
+      box.querySelectorAll("[data-pm]").forEach(x => x.classList.toggle("active", x === b));
+    });
   };
   paintGal();
   modalBg.querySelectorAll("[data-pc]").forEach(b => b.onclick = () => {
@@ -819,12 +1029,10 @@ function openProductModal(pid, push = true){
     if (sizes.length && !vs.size) { showToast("الرجاء اختيار القياس أولًا", "err"); return; }
     const ac = colors[vs.colorIdx] || null;
     addToCart(p, { colorName: ac?.name || null, size: vs.size || null });
-    flashButton(add, "✓ أُضيف للسلة"); updateCartBadge();
+    flashButton(add, "✓ أُضيف للسلة"); updateCartBadge(true);
   };
-  const short = String(p.id).slice(0, 8);
   document.getElementById("pmShare").onclick = async () => {
-    const url = location.origin + location.pathname + "#p=" + short;
-    try { if (navigator.share) await navigator.share({ title: p.name, url }); else { await navigator.clipboard.writeText(url); showToast("تم نسخ الرابط ✓"); } } catch (e) {}
+    try { if (navigator.share) await navigator.share({ title: p.name, url: shareUrl }); else { await navigator.clipboard.writeText(shareUrl); showToast("تم نسخ الرابط"); } } catch (e) {}
   };
   document.getElementById("closeModal").onclick = closeModal;
   modalBg.onclick = e => { if (e.target === modalBg) closeModal(); };
@@ -968,73 +1176,62 @@ function openTrackOrderModal(){
 
 function openCartModal(){
   function paint(){
+    modalBg.classList.add("drawer-mode");
+    const head = `<div class="row"><h2>سلتك${state.cart.length ? `<span class="drawer-count">${cartCount().toLocaleString("ar")}</span>` : ""}</h2><button class="close-x" id="closeModal" aria-label="إغلاق">✕</button></div>`;
     if (state.cart.length === 0) {
       modalBg.innerHTML = `
-        <div class="modal">
-          <div class="row">
-            <h2>سلتك</h2>
-            <button class="close-x" id="closeModal">✕</button>
+        <div class="modal" role="dialog" aria-modal="true" aria-label="سلة المشتريات">
+          ${head}
+          <div class="cart-empty">
+            <div class="ico">${SF_ICONS.cart.replace('width="22" height="22"', 'width="38" height="38"')}</div>
+            <h3>سلتك فارغة</h3><p>أضف منتجاتك المفضلة وسنجهّز لك الطلب.</p>
+            <button class="primary-btn" id="cartBrowse" style="max-width:240px;">تصفّح المنتجات</button>
           </div>
-          <p class="hint center" style="padding:20px 0;">سلتك فارغة. أضف منتجات من المتجر أولًا.</p>
-        </div>
-      `;
+        </div>`;
       document.getElementById("closeModal").onclick = closeModal;
+      document.getElementById("cartBrowse").onclick = () => { closeModal(); sfScrollTo("products"); };
       modalBg.onclick = (e) => { if (e.target === modalBg) closeModal(); };
       return;
     }
-
     const itemsHtml = state.cart.map((i, idx) => {
       const variantParts = [];
       if (i.colorName) variantParts.push(i.colorName);
       if (i.size) variantParts.push(i.size);
-      const img = i.image ? `<img src="${esc(i.image)}" style="width:48px;height:48px;border-radius:10px;object-fit:cover;object-position:${esc(i.imagePosition || '50% 50%')};">` : `<div class="ph" style="width:48px;height:48px;border-radius:10px;"></div>`;
+      const img = i.image ? `<img class="thumb" src="${esc(i.image)}" alt="" style="object-position:${esc(i.imagePosition || '50% 50%')};">` : `<div class="thumb"></div>`;
       return `
-        <div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);">
+        <div class="cart-item">
           ${img}
-          <div style="flex:1;min-width:0;">
-            <div style="font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(i.name)}</div>
-            ${variantParts.length ? `<div style="font-size:11px;color:var(--muted);">${esc(variantParts.join(" · "))}</div>` : ""}
-            <div style="font-size:12px;color:var(--muted);margin-top:2px;">${money(i.price)} د.ع</div>
+          <div style="min-width:0;">
+            <div class="nm">${esc(i.name)}</div>
+            ${variantParts.length ? `<div class="var">${esc(variantParts.join(" · "))}</div>` : ""}
+            <div class="ln">${money(i.price * i.qty)} د.ع</div>
           </div>
-          <div class="qty-ctl">
-            <button data-cartminus="${idx}">−</button>
-            <span style="min-width:18px;text-align:center;font-weight:700;">${i.qty}</span>
-            <button data-cartplus="${idx}">+</button>
+          <div class="ctl">
+            <div class="qty-ctl"><button data-cartplus="${idx}" aria-label="زيادة">+</button><span>${i.qty}</span><button data-cartminus="${idx}" aria-label="إنقاص">−</button></div>
+            <button class="cart-rm" data-cartremove="${idx}">حذف</button>
           </div>
-          <button data-cartremove="${idx}" style="background:none;border:0;color:var(--err);font-size:16px;cursor:pointer;">🗑</button>
-        </div>
-      `;
+        </div>`;
     }).join("");
-
     modalBg.innerHTML = `
-      <div class="modal">
-        <div class="row">
-          <h2>سلتك</h2>
-          <button class="close-x" id="closeModal">✕</button>
+      <div class="modal" role="dialog" aria-modal="true" aria-label="سلة المشتريات">
+        ${head}
+        <div class="cart-list">${itemsHtml}</div>
+        <div class="cart-foot">
+          <div class="total-row"><span style="font-weight:600;color:var(--muted)">المجموع</span><span>${money(cartSubtotal())} د.ع</span></div>
+          <button class="primary-btn" id="goCheckout">متابعة الطلب</button>
         </div>
-        <div class="fade-y">${itemsHtml}</div>
-        <div class="total-row"><span style="font-weight:400;color:var(--muted)">المجموع</span><span>${money(cartSubtotal())} د.ع</span></div>
-        <button class="primary-btn" id="goCheckout">متابعة الطلب</button>
-      </div>
-    `;
+      </div>`;
     document.getElementById("closeModal").onclick = closeModal;
     modalBg.onclick = (e) => { if (e.target === modalBg) closeModal(); };
-    document.getElementById("goCheckout").onclick = () => { openCartCheckoutModal(); };
-
-    modalBg.querySelectorAll("[data-cartplus]").forEach(b => {
-      b.onclick = () => { state.cart[Number(b.dataset.cartplus)].qty += 1; saveCart(); updateCartBadge(); paint(); };
-    });
-    modalBg.querySelectorAll("[data-cartminus]").forEach(b => {
-      b.onclick = () => {
-        const idx = Number(b.dataset.cartminus);
-        state.cart[idx].qty -= 1;
-        if (state.cart[idx].qty <= 0) state.cart.splice(idx, 1);
-        saveCart(); updateCartBadge(); paint();
-      };
-    });
-    modalBg.querySelectorAll("[data-cartremove]").forEach(b => {
-      b.onclick = () => { state.cart.splice(Number(b.dataset.cartremove), 1); saveCart(); updateCartBadge(); paint(); };
-    });
+    document.getElementById("goCheckout").onclick = () => { modalBg.classList.remove("drawer-mode"); openCartCheckoutModal(); };
+    modalBg.querySelectorAll("[data-cartplus]").forEach(b => { b.onclick = () => { state.cart[Number(b.dataset.cartplus)].qty += 1; saveCart(); updateCartBadge(); paint(); }; });
+    modalBg.querySelectorAll("[data-cartminus]").forEach(b => { b.onclick = () => {
+      const idx = Number(b.dataset.cartminus);
+      state.cart[idx].qty -= 1;
+      if (state.cart[idx].qty <= 0) state.cart.splice(idx, 1);
+      saveCart(); updateCartBadge(); paint();
+    }; });
+    modalBg.querySelectorAll("[data-cartremove]").forEach(b => { b.onclick = () => { state.cart.splice(Number(b.dataset.cartremove), 1); saveCart(); updateCartBadge(); paint(); }; });
   }
   paint();
   modalBg.classList.add("open");
@@ -1428,9 +1625,13 @@ function openCustomOrderModal(){
 const BASE_TITLE = document.title;
 function closeModal(){
   if (/^#p=/.test(location.hash)) { history.replaceState(null, "", location.pathname + location.search); document.title = BASE_TITLE; }
-  modalBg.classList.remove("open");
+  modalBg.classList.remove("open", "drawer-mode");
   modalBg.innerHTML = "";
 }
+// قفل تمرير الصفحة خلف النوافذ + إغلاق بمفتاح Esc
+new MutationObserver(() => document.body.classList.toggle("modal-open", modalBg.classList.contains("open")))
+  .observe(modalBg, { attributes: true, attributeFilter: ["class"] });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && modalBg.classList.contains("open")) closeModal(); });
 
 /* ======================= جلب البيانات من Supabase ======================= */
 async function loadProducts(){

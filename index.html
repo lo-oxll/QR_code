@@ -23,6 +23,7 @@
 <meta name="twitter:title" content="QR CODE | طباعة · تطريز · ليزر" />
 <meta name="twitter:description" content="QR CODE للطباعة والتطريز والليزر — تشيرتات، أوشحة تخرج، باجات تعريفية، أقلام مطبوعة، وسجاد Tufting بتصميم مخصص." />
 <meta name="twitter:image" content="https://lo-oxll.github.io/QR_code/logo.png" />
+<link rel="preload" as="image" href="logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@600;700;800;900&family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -30,12 +31,14 @@
 <link rel="icon" type="image/png" sizes="16x16" href="favicon-16x16.png">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.json">
-<meta name="theme-color" content="#0e1116">
+<meta name="theme-color" content="#F7F8FB" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#080B11" media="(prefers-color-scheme: dark)">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="QR CODE">
 <link rel="stylesheet" href="style.css?v=21">
+<link rel="stylesheet" href="storefront.css?v=1">
 <script>
   // إذا فشل تحميل مكتبة Supabase (شبكة ضعيفة/بطيئة أو حجب المصدر)، نظهر رسالة خطأ فورًا
   // بدل ما تبقى شاشة "جارِ تحميل المتجر" عالقة للأبد بدون أي تفسير للزبون
@@ -80,7 +83,8 @@
 <noscript><p style="text-align:center;padding:40px;font-family:sans-serif">يتطلب المتجر تفعيل JavaScript. QR CODE — طباعة · تطريز · ليزر.</p></noscript>
 
 <div id="loading" class="loading-page">
-  <div class="spinner"></div>
+  <img class="sf-loader-logo" src="logo.png" alt="" width="76" height="76">
+  <div class="sf-loader-bar" role="progressbar" aria-label="جارِ التحميل"></div>
   <p>جارِ تحميل المتجر...</p>
 </div>
 
@@ -96,11 +100,11 @@
   <button id="themeToggle" class="switch" title="الوضع الليلي/النهاري" aria-label="تبديل الوضع الليلي والنهاري">
     <span class="switch-thumb" id="themeThumb">🌙</span>
   </button>
-  <button id="cartFab" class="cart-top-btn" title="السلة" style="display:none;">🛒</button>
+  <button id="cartFab" class="cart-top-btn" title="السلة" aria-label="السلة" style="display:none;"></button>
 </div>
 
 <script defer src="components.js?v=21"></script>
 <script defer src="publish.js?v=21"></script>
-<script defer src="script.js?v=22"></script>
+<script defer src="script.js?v=23"></script>
 </body>
 </html>

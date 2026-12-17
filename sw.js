@@ -9,7 +9,7 @@
    المخزّنة بالكاش حتى لو رفعت التعديل الجديد فعليًا على GitHub.
 ========================================================================= */
 
-const CACHE_NAME = "qrcode-static-v25";
+const CACHE_NAME = "qrcode-static-v26";
 
 // الملفات الثابتة فقط (لا تتغير كثيرًا) — يُحدَّث رقم النسخة أعلاه عند أي تعديل بها لإجبار تحديث الكاش
 const STATIC_ASSETS = [
@@ -17,6 +17,7 @@ const STATIC_ASSETS = [
   "./index.html",
   "./style.css",
   "./storefront.css",
+  "./localdb.js",
   "./components.js",
   "./publish.js",
   "./script.js",
@@ -51,7 +52,6 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
 
   // لا نتدخل إطلاقًا في طلبات Supabase (بيانات المنتجات/الطلبات/الصور المرفوعة) — تبقى دائمًا Network فقط
-  if (url.hostname.includes("supabase.co")) return;
 
   // store-data.json يُطلب كل مرة بـ ?t=timestamp (انظر loadPublished) — تخزينه يملأ الكاش بنسخ لا تُستخدم أبدًا
   if (url.pathname.endsWith("/store-data.json")) return;
